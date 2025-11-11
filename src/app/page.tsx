@@ -33,7 +33,11 @@ type ShowcaseEntry = {
   highlight: string;
 };
 
-const sections: Section[] = [
+type WizardVersion = "short" | "medium" | "detailed";
+
+type SectionSelectionMap = Record<string, string[]>;
+
+const sectionBlueprints: Section[] = [
   {
     id: "basic",
     title: "Basic but Playful",
@@ -307,6 +311,72 @@ const sections: Section[] = [
   },
 ];
 
+const VERSION_QUESTION_COUNT: Record<WizardVersion, number | null> = {
+  short: 2,
+  medium: 3,
+  detailed: null,
+};
+
+const pickQuestionIds = (questions: Question[], count: number) => {
+  if (count >= questions.length) {
+    return questions.map((question) => question.id);
+  }
+  const pool = [...questions];
+  const selected: string[] = [];
+  while (selected.length < count && pool.length) {
+    const index = Math.floor(Math.random() * pool.length);
+    selected.push(pool.splice(index, 1)[0].id);
+  }
+  return selected;
+};
+
+const buildSelectionMap = (questionCount: number) => {
+  const selection: SectionSelectionMap = {};
+  sectionBlueprints.forEach((section) => {
+    selection[section.id] = pickQuestionIds(section.questions, questionCount);
+  });
+  return selection;
+};
+
+const totalQuestionCount = sectionBlueprints.reduce(
+  (sum, section) => sum + section.questions.length,
+  0,
+);
+
+const getQuestionCountForVersion = (version: WizardVersion) => {
+  const count = VERSION_QUESTION_COUNT[version];
+  if (count === null) {
+    return totalQuestionCount;
+  }
+  return sectionBlueprints.length * count;
+};
+
+const versionOptions: Array<{
+  id: WizardVersion;
+  title: string;
+  description: string;
+  accent: string;
+}> = [
+  {
+    id: "short",
+    title: "Short & Spontaneous",
+    description: "Two prompts per section. Perfect for quick vibes.",
+    accent: "from-rose-400 via-orange-300 to-yellow-300",
+  },
+  {
+    id: "medium",
+    title: "Medium & Reflective",
+    description: "Three prompts per section. A balanced deep dive.",
+    accent: "from-sky-400 via-indigo-400 to-violet-400",
+  },
+  {
+    id: "detailed",
+    title: "Detailed & Deluxe",
+    description: "Every single prompt for the full story arc.",
+    accent: "from-emerald-400 via-lime-300 to-amber-300",
+  },
+];
+
 const showcaseEntries: ShowcaseEntry[] = [
   {
     name: "Amelia",
@@ -335,7 +405,7 @@ const STORAGE_KEY = "digital-slambook-wizard";
 
 const createEmptyAnswers = () => {
   const result: Record<string, string> = {};
-  sections.forEach((section) => {
+  sectionBlueprints.forEach((section) => {
     section.questions.forEach((question) => {
       result[question.id] = "";
     });
@@ -345,7 +415,7 @@ const createEmptyAnswers = () => {
 
 const createInitialSkippedState = () => {
   const result: Record<string, boolean> = {};
-  sections.forEach((section) => {
+  sectionBlueprints.forEach((section) => {
     section.questions.forEach((question) => {
       result[question.id] = false;
     });
@@ -373,6 +443,13 @@ export default function Home() {
   );
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [selectedVersion, setSelectedVersion] = useState<WizardVersion | null>(
+    null,
+  );
+  const [selectionMap, setSelectionMap] = useState<SectionSelectionMap | null>(
+    null,
+  );
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
 
   const gradientX = useMotionValue(50);
   const gradientY = useMotionValue(50);
@@ -387,9 +464,36 @@ export default function Home() {
     [],
   );
 
-  const totalStages = sections.length + 1;
-  const stageIndex = Math.min(currentStep + 1, totalStages);
-  const progress = stageIndex / totalStages;
+  const activeSections = useMemo(() => {
+    if (!selectedVersion) {
+      return [] as Section[];
+    }
+    if (selectedVersion === "detailed" || !selectionMap) {
+      return sectionBlueprints;
+    }
+    return sectionBlueprints.map((section) => {
+      const selectedIds = selectionMap[section.id];
+      if (!selectedIds?.length) {
+        return section;
+      }
+      return {
+        ...section,
+        questions: section.questions.filter((question) =>
+          selectedIds.includes(question.id),
+        ),
+      };
+    });
+  }, [selectedVersion, selectionMap]);
+
+  const totalStages = activeSections.length + 1;
+  const stageIndex = activeSections.length
+    ? Math.min(currentStep + 1, totalStages)
+    : 0;
+  const progress = activeSections.length ? stageIndex / totalStages : 0;
+  const currentSection = activeSections[currentStep];
+  const currentVersionDetails = selectedVersion
+    ? versionOptions.find((option) => option.id === selectedVersion)
+    : null;
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -406,6 +510,8 @@ export default function Home() {
         currentStep?: number;
         updatedAt?: string;
         skippedQuestions?: Record<string, boolean>;
+        selectedVersion?: WizardVersion | null;
+        selectionMap?: SectionSelectionMap | null;
       };
       if (parsed.answers) {
         setAnswers((prev) => ({
@@ -420,10 +526,16 @@ export default function Home() {
         }));
       }
       if (typeof parsed.currentStep === "number") {
-        setCurrentStep(Math.min(parsed.currentStep, sections.length));
+        setCurrentStep(Math.min(parsed.currentStep, sectionBlueprints.length));
       }
       if (parsed.updatedAt) {
         setLastSavedAt(parsed.updatedAt);
+      }
+      if (parsed.selectedVersion) {
+        setSelectedVersion(parsed.selectedVersion);
+      }
+      if (typeof parsed.selectionMap !== "undefined") {
+        setSelectionMap(parsed.selectionMap);
       }
     } catch (error) {
       console.error("Wizard restore failed:", error);
@@ -441,10 +553,39 @@ export default function Home() {
       currentStep,
       updatedAt: new Date().toISOString(),
       skippedQuestions,
+      selectedVersion,
+      selectionMap,
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     setLastSavedAt(payload.updatedAt);
-  }, [answers, currentStep, hasLoaded, skippedQuestions]);
+  }, [
+    answers,
+    currentStep,
+    hasLoaded,
+    selectionMap,
+    selectedVersion,
+    skippedQuestions,
+  ]);
+
+  useEffect(() => {
+    if (!selectedVersion || selectedVersion === "detailed") {
+      return;
+    }
+    if (!selectionMap) {
+      const questionCount = VERSION_QUESTION_COUNT[selectedVersion];
+      if (typeof questionCount === "number") {
+        setSelectionMap(buildSelectionMap(questionCount));
+      }
+    }
+  }, [selectionMap, selectedVersion]);
+
+  useEffect(() => {
+    if (!showSuccessModal || typeof window === "undefined") {
+      return;
+    }
+    const timer = window.setTimeout(() => setShowSuccessModal(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [showSuccessModal]);
 
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -452,6 +593,33 @@ export default function Home() {
     const y = ((event.clientY - bounds.top) / bounds.height) * 100;
     gradientX.set(x);
     gradientY.set(y);
+  };
+
+  const handleVersionSelect = (version: WizardVersion) => {
+    setSelectedVersion(version);
+    if (version === "detailed") {
+      setSelectionMap(null);
+    } else {
+      const questionCount = VERSION_QUESTION_COUNT[version];
+      if (typeof questionCount === "number") {
+        setSelectionMap(buildSelectionMap(questionCount));
+      }
+    }
+    goToStep(0);
+    setStatus("idle");
+    setFeedback("");
+    setErrorDetails("");
+    setCopyStatus("idle");
+  };
+
+  const handleChangeVersion = () => {
+    setSelectedVersion(null);
+    setSelectionMap(null);
+    goToStep(0);
+    setStatus("idle");
+    setFeedback("");
+    setErrorDetails("");
+    setCopyStatus("idle");
   };
 
   const handleAnswerChange = (id: string, value: string) => {
@@ -471,7 +639,7 @@ export default function Home() {
   };
 
   const goToStep = (step: number) => {
-    setCurrentStep(Math.max(0, Math.min(step, sections.length)));
+    setCurrentStep(Math.max(0, Math.min(step, activeSections.length)));
     setMissingQuestions([]);
   };
 
@@ -492,10 +660,10 @@ export default function Home() {
 
   const handleNext = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (currentStep >= sections.length) {
+    if (!selectedVersion || !currentSection) {
       return;
     }
-    const section = sections[currentStep];
+    const section = currentSection;
     const unanswered = section.questions.filter(
       (question) =>
         !skippedQuestions[question.id] && !answers[question.id]?.trim(),
@@ -512,7 +680,7 @@ export default function Home() {
   };
 
   const reviewExport = useMemo(() => {
-    return sections
+    return activeSections
       .map((section) => {
         const lines = section.questions
           .map((question) => {
@@ -525,7 +693,7 @@ export default function Home() {
         return `${section.title}\n${"-".repeat(section.title.length)}\n${lines}`;
       })
       .join("\n\n\n");
-  }, [answers, skippedQuestions]);
+  }, [activeSections, answers, skippedQuestions]);
 
   const handleCopy = async () => {
     if (typeof navigator === "undefined" || !navigator.clipboard) {
@@ -549,6 +717,9 @@ export default function Home() {
     setFeedback("");
     setErrorDetails("");
     setStatus("idle");
+    setSelectedVersion(null);
+    setSelectionMap(null);
+    setCopyStatus("idle");
     goToStep(0);
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(STORAGE_KEY);
@@ -568,7 +739,7 @@ export default function Home() {
     setErrorDetails("");
     try {
       const formData = new FormData();
-      sections.forEach((section) => {
+      activeSections.forEach((section) => {
         section.questions.forEach((question) => {
           const value = skippedQuestions[question.id]
             ? ""
@@ -585,6 +756,7 @@ export default function Home() {
       if (response.ok) {
         setStatus("success");
         setFeedback("Entry shipped! Your slambook just levelled up.");
+        setShowSuccessModal(true);
         handleReset();
         return;
       }
@@ -611,8 +783,6 @@ export default function Home() {
   const autosaveLabel = lastSavedAt
     ? new Date(lastSavedAt).toLocaleTimeString()
     : null;
-
-  const currentSection = sections[currentStep];
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-100">
@@ -802,7 +972,11 @@ export default function Home() {
               <div className="space-y-6">
                 <div>
                   <p className="text-xs uppercase tracking-[0.35em] text-white/60">
-                    {currentStep < sections.length ? `Step ${currentStep + 1} of ${sections.length}` : "Finale"}
+                    {selectedVersion && activeSections.length
+                      ? currentStep < activeSections.length
+                        ? `Step ${currentStep + 1} of ${activeSections.length}`
+                        : "Finale"
+                      : "Pick your journey"}
                   </p>
                   <div className="mt-3 h-2 w-full rounded-full bg-white/10">
                     <motion.div
@@ -813,10 +987,78 @@ export default function Home() {
                       transition={{ duration: 0.6, ease: "easeOut" }}
                     />
                   </div>
+                  {selectedVersion && currentVersionDetails && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[0.7rem] uppercase tracking-[0.25em] text-white/60">
+                      <span className="flex-1 text-left">
+                        {currentVersionDetails.title} ·{" "}
+                        {getQuestionCountForVersion(selectedVersion)} questions
+                      </span>
+                      <motion.button
+                        type="button"
+                        onClick={handleChangeVersion}
+                        className="rounded-full border border-white/20 px-3 py-1 text-[0.65rem] font-semibold text-white/70 transition hover:border-white/40 hover:text-white"
+                        whileTap={{ scale: 0.97 }}
+                      >
+                        Change
+                      </motion.button>
+                    </div>
+                  )}
                 </div>
 
                 <AnimatePresence mode="wait">
-                  {currentStep < sections.length && currentSection ? (
+                  {!selectedVersion ? (
+                    <motion.div
+                      key="version-select"
+                      className="space-y-6"
+                      initial={{ opacity: 0, y: 16 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -16 }}
+                      transition={{ duration: 0.35, ease: "easeOut" }}
+                    >
+                      <div className="space-y-2">
+                        <h3 className="text-2xl font-semibold text-white">
+                          Choose your entry style
+                        </h3>
+                        <p className="text-sm text-white/60">
+                          Short and medium editions randomly remix the prompts
+                          for every storyteller, so no two runs feel the same.
+                        </p>
+                      </div>
+                      <div className="grid gap-4">
+                        {versionOptions.map((option) => (
+                          <motion.button
+                            key={option.id}
+                            type="button"
+                            onClick={() => handleVersionSelect(option.id)}
+                            className="group relative overflow-hidden rounded-3xl border border-white/15 bg-white/5 p-5 text-left text-white/80 shadow-lg shadow-black/30 transition hover:border-white/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/50"
+                            whileHover={{ scale: 1.01 }}
+                            whileTap={{ scale: 0.98 }}
+                          >
+                            <div
+                              className={`pointer-events-none absolute inset-0 opacity-40 blur-2xl transition group-hover:opacity-60 bg-gradient-to-r ${option.accent}`}
+                            />
+                            <div className="relative space-y-3">
+                              <div className="flex items-center justify-between gap-3">
+                                <p className="text-lg font-semibold text-white">
+                                  {option.title}
+                                </p>
+                                <span className="rounded-full bg-white/10 px-3 py-1 text-[0.65rem] uppercase tracking-[0.25em] text-white/70">
+                                  {getQuestionCountForVersion(option.id)} Qs
+                                </span>
+                              </div>
+                              <p className="text-sm text-white/70">
+                                {option.description}
+                              </p>
+                            </div>
+                          </motion.button>
+                        ))}
+                      </div>
+                      <p className="text-xs text-white/50">
+                        Switch modes anytime—answers you’ve written stay put for
+                        overlapping prompts.
+                      </p>
+                    </motion.div>
+                  ) : currentStep < activeSections.length && currentSection ? (
                     <motion.form
                       key={currentSection.id}
                       onSubmit={handleNext}
@@ -1014,7 +1256,7 @@ export default function Home() {
                           whileTap={{ scale: 0.97 }}
                         >
                           <span className="relative z-10">
-                            {currentStep === sections.length - 1
+                            {currentStep === activeSections.length - 1
                               ? "Review your entry"
                               : "Next up"}
                           </span>
@@ -1045,7 +1287,7 @@ export default function Home() {
                         </p>
                       </div>
                       <div className="flex flex-col gap-5 overflow-y-auto pr-2">
-                        {sections.map((section, index) => (
+                        {activeSections.map((section, index) => (
                           <motion.div
                             key={section.id}
                             className="rounded-3xl border border-white/10 bg-white/5 p-5 text-sm text-white/70"
@@ -1200,6 +1442,47 @@ export default function Home() {
           </div>
         </motion.section>
       </main>
+      <AnimatePresence>
+        {showSuccessModal && (
+          <motion.div
+            key="success-modal"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.3 }}
+          >
+            <motion.div
+              className="relative w-full max-w-md rounded-3xl border border-white/10 bg-slate-900/80 p-8 text-center text-white shadow-2xl shadow-black/40"
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              transition={{ duration: 0.25, ease: "easeOut" }}
+            >
+              <motion.div
+                className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-r from-emerald-400 to-sky-400 text-3xl shadow-lg shadow-emerald-500/30"
+                initial={{ scale: 0.5, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ delay: 0.1, type: "spring", stiffness: 250, damping: 12 }}
+              >
+                ✨
+              </motion.div>
+              <h3 className="text-2xl font-semibold">Slambook shipped!</h3>
+              <p className="mt-2 text-sm text-white/70">
+                We sent your entry to Formspree and reset the wizard for the next storyteller.
+              </p>
+              <motion.button
+                type="button"
+                onClick={() => setShowSuccessModal(false)}
+                className="mt-6 inline-flex items-center justify-center rounded-full border border-white/30 bg-white/10 px-6 py-2 text-sm font-semibold text-white transition hover:border-white/60 hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
+                whileTap={{ scale: 0.96 }}
+              >
+                Awesome!
+              </motion.button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
