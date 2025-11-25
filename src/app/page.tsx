@@ -26,14 +26,8 @@ type Section = {
   questions: Question[];
 };
 
-type ShowcaseEntry = {
-  name: string;
-  avatar: string;
-  quote: string;
-  highlight: string;
-};
-
 type WizardVersion = "short" | "medium" | "detailed";
+type ThemeMode = "light" | "dark";
 
 type SectionSelectionMap = Record<string, string[]>;
 
@@ -377,31 +371,8 @@ const versionOptions: Array<{
   },
 ];
 
-const showcaseEntries: ShowcaseEntry[] = [
-  {
-    name: "Amelia",
-    avatar: "🪄",
-    quote:
-      "You turn ordinary Tuesday evenings into late-night karaoke legends. Stay unapologetically bright.",
-    highlight: "Karaoke Queendom",
-  },
-  {
-    name: "Kai",
-    avatar: "🌊",
-    quote:
-      "Never forget the spontaneous beach trip that started at 9 pm. You bring tides of joy to everyone.",
-    highlight: "Midnight road trips",
-  },
-  {
-    name: "Ravi",
-    avatar: "🎨",
-    quote:
-      "You inspire art in motion—the sketchbook is still open to our next masterpiece together.",
-    highlight: "Gallery-hopping confessions",
-  },
-];
-
 const STORAGE_KEY = "digital-slambook-wizard";
+const THEME_STORAGE_KEY = "digital-slambook-theme";
 
 const createEmptyAnswers = () => {
   const result: Record<string, string> = {};
@@ -425,6 +396,7 @@ const createInitialSkippedState = () => {
 
 export default function Home() {
   const formAction = "https://formspree.io/f/xwpwlnzr";
+  const [theme, setTheme] = useState<ThemeMode>("dark");
   const [currentStep, setCurrentStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>(
     createEmptyAnswers,
@@ -494,6 +466,39 @@ export default function Home() {
   const currentVersionDetails = selectedVersion
     ? versionOptions.find((option) => option.id === selectedVersion)
     : null;
+  const isDarkMode = theme === "dark";
+  const themeToggleLabel = isDarkMode
+    ? "Switch to light mode"
+    : "Switch to dark mode";
+  const toggleTheme = () =>
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  const themeToggleClasses = isDarkMode
+    ? "border-white/20 bg-white/10 text-white/80 hover:bg-white/20"
+    : "border-slate-900/20 bg-white text-slate-900 shadow hover:bg-slate-100";
+  const themeToggleIcon = isDarkMode ? "🌙" : "☀️";
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (storedTheme === "light" || storedTheme === "dark") {
+      setTheme(storedTheme);
+      return;
+    }
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    setTheme(prefersDark ? "dark" : "light");
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    document.body.dataset.theme = theme;
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -785,7 +790,11 @@ export default function Home() {
     : null;
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-100">
+    <div
+      className={`relative min-h-screen overflow-hidden transition-colors duration-500 ${
+        isDarkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"
+      }`}
+    >
       <motion.div
         className="pointer-events-none absolute inset-0 -z-10 transition-opacity duration-700"
         style={{ backgroundImage: heroGradient }}
@@ -795,8 +804,34 @@ export default function Home() {
         className="relative mx-auto flex min-h-screen max-w-6xl flex-col gap-20 px-6 pb-24 pt-24 sm:px-10 lg:px-16"
         onPointerMove={handlePointerMove}
       >
+        <div className="flex justify-end">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isDarkMode}
+            aria-label={themeToggleLabel}
+            onClick={toggleTheme}
+            className={`inline-flex items-center gap-3 rounded-full border px-4 py-2 text-xs font-semibold transition ${themeToggleClasses}`}
+          >
+            <span className="text-base leading-none">{themeToggleIcon}</span>
+            <span className="hidden sm:inline">
+              {isDarkMode ? "Dark mode" : "Light mode"}
+            </span>
+            <span
+              className={`relative inline-flex h-5 w-10 items-center rounded-full ${
+                isDarkMode ? "bg-white/30" : "bg-slate-900/20"
+              }`}
+            >
+              <span
+                className={`absolute left-0.5 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-white shadow transition-transform ${
+                  isDarkMode ? "translate-x-4" : "translate-x-0"
+                }`}
+              />
+            </span>
+          </button>
+        </div>
         <motion.section
-          className="grid items-start gap-12 lg:grid-cols-[1.2fr,1fr]"
+          className="flex flex-col items-start gap-12"
           initial={{ opacity: 0, y: 40 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, ease: "easeOut" }}
@@ -825,7 +860,7 @@ export default function Home() {
                 href="#wizard"
                 className="group relative inline-flex items-center justify-center overflow-hidden rounded-full bg-white px-6 py-3 text-base font-medium text-slate-900 shadow-lg transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/50 hover:bg-slate-200"
               >
-                <span className="relative z-10">Launch the wizard</span>
+                <span className="relative z-10">Make a slambook entry</span>
                 <span className="absolute inset-0 scale-110 bg-gradient-to-r from-pink-500/40 via-amber-400/40 to-cyan-400/40 opacity-0 transition-opacity group-hover:opacity-100" />
               </a>
               <span className="text-sm text-white/60">
@@ -833,59 +868,6 @@ export default function Home() {
               </span>
             </div>
           </div>
-          <motion.div
-            className="relative rounded-[2.5rem] border border-white/10 bg-gradient-to-br from-white/10 via-white/5 to-white/5 p-8 shadow-2xl shadow-black/50 backdrop-blur"
-            initial={{ opacity: 0, scale: 0.95, y: 40 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0.7, ease: "easeOut", delay: 0.1 }}
-          >
-            <div className="absolute inset-0 rounded-[2.5rem] bg-gradient-to-br from-white/20 via-white/0 to-transparent opacity-0 transition-opacity duration-500 hover:opacity-100" />
-            <div className="relative flex flex-col gap-6">
-              <div>
-                <p className="text-xs uppercase tracking-[0.3em] text-white/50">
-                  Current vibe
-                </p>
-                <p className="mt-2 text-2xl font-semibold text-white">
-                  Nostalgia Dashboard
-                </p>
-              </div>
-              <div className="grid gap-3 text-sm text-white/70">
-                <p>
-                  Your slambook updates in real-time as entries land from your
-                  crew. Showcase highlights instantly or keep them private until
-                  the big reveal.
-                </p>
-                <p className="flex items-center gap-2 text-emerald-300">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-                  Sync incoming submissions securely
-                </p>
-              </div>
-              <div className="space-y-3 rounded-2xl bg-black/40 p-4 text-white/70">
-                {showcaseEntries.map((entry, index) => (
-                  <motion.div
-                    key={entry.name}
-                    className="rounded-xl border border-white/10 bg-white/5 px-4 py-3"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: 0.2 * index, duration: 0.5 }}
-                  >
-                    <div className="flex items-center justify-between text-xs text-white/50">
-                      <span className="flex items-center gap-2 font-semibold text-white">
-                        <span className="text-lg">{entry.avatar}</span>
-                        {entry.name}
-                      </span>
-                      <span className="rounded-full bg-white/10 px-3 py-1 text-[0.65rem] uppercase tracking-wider text-white/60">
-                        {entry.highlight}
-                      </span>
-                    </div>
-                    <p className="mt-3 text-sm leading-relaxed text-white/80">
-                      “{entry.quote}”
-                    </p>
-                  </motion.div>
-                ))}
-              </div>
-            </div>
-          </motion.div>
         </motion.section>
 
         <motion.section
@@ -953,7 +935,7 @@ export default function Home() {
           </motion.div>
 
           <motion.div
-            className="relative overflow-hidden rounded-[2.2rem] border border-white/10 bg-gradient-to-br from-slate-900/90 via-slate-950/90 to-indigo-950/90 p-1 shadow-[0_30px_60px_-40px_rgba(0,0,0,0.8)]"
+            className="relative overflow-hidden rounded-[2.2rem]"
             initial={{ opacity: 0, x: 40 }}
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true, amount: 0.4 }}
@@ -965,7 +947,7 @@ export default function Home() {
               transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
             />
             <motion.div
-              className="relative z-10 h-full w-full rounded-[2rem] bg-slate-950/70 backdrop-blur px-8 py-10"
+              className="relative z-10 h-full w-full rounded-[2rem] px-8 py-10"
               initial={{ opacity: 0.9 }}
               animate={{ opacity: 1 }}
             >
@@ -1203,7 +1185,11 @@ export default function Home() {
                                     </motion.button>
                                   ) : (
                                     <>
-                                      <span className="text-xs font-semibold uppercase tracking-wide text-amber-100">
+                                      <span
+                                        className={`text-xs font-semibold uppercase tracking-wide ${
+                                          isDarkMode ? "text-amber-100" : "text-amber-700"
+                                        }`}
+                                      >
                                         Marked as skipped
                                       </span>
                                       <motion.button
@@ -1223,9 +1209,13 @@ export default function Home() {
                                   </p>
                                 )}
                                 {isSkipped && (
-                                  <p className="text-xs text-amber-100/80">
-                                    You can revisit this anytime before sending.
-                                  </p>
+                                    <p
+                                      className={`text-xs ${
+                                        isDarkMode ? "text-amber-100/80" : "text-amber-700"
+                                      }`}
+                                    >
+                                      You can revisit this anytime before sending.
+                                    </p>
                                 )}
                                 {!isSkipped && isMissing && (
                                   <p className="text-xs font-semibold text-rose-200">
@@ -1282,7 +1272,7 @@ export default function Home() {
                           Review & Export
                         </h3>
                         <p className="text-sm text-white/60">
-                          Double-check the vibes, jump back to edit any section,
+                          Double-check the vi9bes, jump back to edit any section,
                           or export everything for safe keeping.
                         </p>
                       </div>
@@ -1383,7 +1373,7 @@ export default function Home() {
                           className="inline-flex items-center justify-center rounded-full border border-white/30 bg-white/5 px-5 py-2 text-sm font-semibold text-white transition hover:border-white/60 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/50"
                           whileTap={{ scale: 0.97 }}
                         >
-                          Reset wizard
+                          Reset entry
                         </motion.button>
                       </div>
                       {feedback && (
@@ -1418,26 +1408,34 @@ export default function Home() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="max-w-2xl space-y-4">
               <h3 className="text-2xl font-semibold text-white">
-                Celebrate milestones with cinematic reveals.
+                Creator’s note from Zeno Fox
               </h3>
               <p className="text-sm text-white/60">
-                Project this on a wall, embed it in your site, or keep it as a
-                private time capsule. Built on Next.js, styled with Tailwind, and
-                ready for your next reunion, retreat, or graduation moment.
+                Hi, I’m Zeno Fox. I built this digital slambook for a coding
+                class because I missed the messy, heartfelt handwriting from the
+                notebooks we passed around in school. My goal was to keep that
+                analog warmth alive while layering in modern motion design,
+                autosave smarts, and a Formspree hand-off so anyone can capture
+                their crew’s stories without losing momentum.
+              </p>
+              <p className="text-sm text-white/60">
+                Every interaction is meant to feel like a guided conversation—an
+                invitation to pause, reminisce, and share something real. I see
+                this project evolving into a living anthology for classrooms,
+                creative collectives, and chosen families, with cinematic reveals
+                that make each milestone feel premiere-worthy. Thanks for
+                flipping through and helping me shape what slambooks can look
+                like next.
               </p>
             </div>
-            <div className="flex flex-wrap gap-3 text-xs uppercase tracking-wide text-white/60">
-              {ringColors.map((colors, index) => (
-                <span
-                  key={colors}
-                  className={`inline-flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-white`}
-                >
-                  <span
-                    className={`inline-flex h-2.5 w-2.5 rounded-full bg-gradient-to-r ${colors}`}
-                  />
-                  Scene {index + 1}
-                </span>
-              ))}
+            <div className="max-w-sm rounded-2xl border border-white/10 bg-white/5 p-5 text-sm text-white/70 shadow-inner shadow-white/5">
+              <p className="font-semibold text-white">Where your memories land</p>
+              <p className="mt-2">
+                Every entry you submit flows straight to my inbox at{" "}
+                <span className="font-semibold text-white">zenofox@gmail.com</span>
+                . Formspree handles the secure delivery so I can turn these notes
+                into future showcases without missing a single line.
+              </p>
             </div>
           </div>
         </motion.section>
